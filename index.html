@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>尾流渦流模擬 Wake Vortex Sim</title>
+<style>
+:root{--bg:#071018;--panel:#0e1b29;--panel2:#0b1622;--ink:#e6f2fb;--mut:#93aec4;--acc:#38e1c6;--acc2:#ffb454;--bad:#ff6b6b;--ok:#51e6a8;--line:#1f3a52}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC",sans-serif;background:radial-gradient(1000px 500px at 15% -10%,#123a4d,transparent),var(--bg);color:var(--ink);line-height:1.55}
+header{padding:22px 16px 6px;max-width:1180px;margin:auto}h1{margin:0;font-size:clamp(24px,4.5vw,38px)}h1 .en{color:var(--acc);font-size:.62em;display:block;letter-spacing:.08em}
+.sub{color:var(--mut);max-width:860px}.wrap{max-width:1180px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+@media(min-width:920px){.wrap{grid-template-columns:340px 1fr}.wide{grid-column:1/-1}}
+.card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px #0006}
+h2{margin:0 0 10px;font-size:18px}label{display:block;font-size:13px;color:var(--mut);margin:10px 0 2px}label b{float:right;color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.presets{display:flex;flex-wrap:wrap;gap:8px}button{cursor:pointer;border:1px solid var(--line);background:#12283d;color:var(--ink);padding:8px 12px;border-radius:999px}
+button:hover,button.on{background:var(--acc);color:#03251f;border-color:var(--acc);font-weight:700}
+canvas{width:100%;height:auto;display:block;background:linear-gradient(180deg,#081826,#06121e);border:1px solid var(--line);border-radius:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px}.stat{background:#081522;border:1px solid var(--line);border-radius:12px;padding:10px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums}.stat .u{font-size:12px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+.note{color:var(--mut);font-size:13px}.warn{background:#2a1c08;border:1px solid #6b4a12;color:#ffd9a0;border-radius:12px;padding:10px 12px}
+footer{max-width:1180px;margin:auto;padding:0 16px 30px;color:var(--mut);font-size:13px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.chk{font-size:14px;color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+<h1>尾流渦流模擬<span class="en">WAKE VORTEX SIM · BIOT–SAVART FILAMENTS</span></h1>
+<p class="sub">以離散渦絲（vortex filament）＋ Biot–Savart 定律模擬翼尖渦流的捲起（roll-up）、下沉、衰減與地面效應（鏡像渦），並估算後機穿越尾流時的滾轉力矩。</p>
+<p class="warn">⚠️ 示意模型：二維橫截面點渦近似，未含三維不穩定性（Crow instability）、大氣擾流譜與發動機噴流；結果僅供教學理解，不可作為實際尾流間隔依據。</p>
+</header>
+<main class="wrap">
+<section class="card">
+<h2>前機（產生尾流）</h2>
+<div class="presets" id="presets"></div>
+<label>前機質量 <b id="v-mass"></b></label><input type="range" id="in-mass" min="1000" max="600000" step="500">
+<label>前機翼展 b <b id="v-span"></b></label><input type="range" id="in-span" min="10" max="85" step="0.5">
+<label>前機速度 V <b id="v-speed"></b></label><input type="range" id="in-speed" min="40" max="280" step="1">
+<label>空氣密度 ρ <b id="v-rho"></b></label><input type="range" id="in-rho" min="0.35" max="1.225" step="0.005">
+<label>渦流初始高度（地面效應） <b id="v-height"></b></label><input type="range" id="in-height" min="5" max="400" step="1">
+<label>衰減時間常數 τ <b id="v-tau"></b></label><input type="range" id="in-tau" min="15" max="300" step="1">
+<label>側風（向右為正） <b id="v-crosswind"></b></label><input type="range" id="in-crosswind" min="-8" max="8" step="0.1">
+<label class="chk"><input type="checkbox" id="in-ground" checked> 啟用地面效應（鏡像渦）</label>
+<h2 style="margin-top:16px">後機（穿越尾流）</h2>
+<label>後機翼展 <b id="v-fSpan"></b></label><input type="range" id="in-fSpan" min="8" max="70" step="0.5">
+<label>後機速度 <b id="v-fSpeed"></b></label><input type="range" id="in-fSpeed" min="40" max="280" step="1">
+<label>後機橫向偏移（相對中線） <b id="v-fOffsetY"></b></label><input type="range" id="in-fOffsetY" min="-60" max="60" step="0.5">
+<label>後機相對渦心高度差 <b id="v-fOffsetZ"></b></label><input type="range" id="in-fOffsetZ" min="-40" max="40" step="0.5">
+<div class="row">
+<button id="btnPlay">⏸ 暫停</button><button id="btnReset">↺ 重置渦流</button><button id="btnStep">⏭ 單步 +1s</button>
+</div>
+<p class="note">圖中每個小點是一段渦絲：初始沿翼展以橢圓升力分布灑下渦片，隨後在彼此誘導速度下捲成兩顆翼尖渦。橘色為後機機翼剖面位置。</p>
+</section>
+<section class="card">
+<h2>橫截面（由後方看：右為 +y、上為 +z）</h2>
+<canvas id="chart" width="860" height="560" aria-label="尾流渦流橫截面"></canvas>
+<p class="note" id="statusLine"></p>
+<div class="grid" id="stats"></div>
+</section>
+<section class="card wide">
+<h2>後機滾轉力矩估算與尾流分類（示意）</h2>
+<table><thead><tr><th>項目</th><th>數值</th><th>說明</th></tr></thead><tbody id="rows"></tbody></table>
+<p class="note">滾轉力矩以條帶理論（strip theory）沿後機翼展積分：dL = ½ρV·c(y)·a·w<sub>ind</sub>(y) dy，M = ∫y·dL；翼弦取橢圓分布、a≈4.5/rad。ICAO 尾流分類以最大起飛質量分級（Super ≥136 t 含 A380/B747-8 等特定機型、Heavy &gt;136 t、Medium 7–136 t、Light ≤7 t），實際間隔依各國航管規定。</p>
+</section>
+</main>
+<footer><p>免責聲明：本網站為非營利教育用途，示意模型（教學用途，非官方航行資料），不得用於實際飛行、航管間隔或安全判定。Disclaimer: non-profit educational use only; simplified illustrative model, not for navigation or separation decisions.</p></footer>
+<script>
+"use strict";
+var G=9.80665;
+var PRESETS={
+ a380:{label:"A380 級",mass:500000,span:79.8,speed:82,rho:1.225,height:60,tau:110,crosswind:0,ground:true,fSpan:34,fSpeed:75,fOffsetY:18,fOffsetZ:0},
+ b737:{label:"737 級",mass:70000,span:35.8,speed:72,rho:1.225,height:50,tau:80,crosswind:0,ground:true,fSpan:27,fSpeed:68,fOffsetY:10,fOffsetZ:0},
+ c172:{label:"C172 級",mass:1043,span:11,speed:30,rho:1.225,height:25,tau:35,crosswind:0,ground:true,fSpan:11,fSpeed:30,fOffsetY:3,fOffsetZ:0},
+ cruise:{label:"巡航客機",mass:240000,span:60,speed:250,rho:0.38,height:300,tau:160,crosswind:1,ground:false,fSpan:36,fSpeed:250,fOffsetY:15,fOffsetZ:0}
+};
+var DEFAULT_PARAMS=Object.assign({},PRESETS.b737);delete DEFAULT_PARAMS.label;
+var state={params:Object.assign({},DEFAULT_PARAMS),preset:"b737",playing:true,time:0,vortices:[],trails:[]};
+function vortexSeparation(span){return Math.PI/4*span;} /* b' for elliptic loading */
+function circulation0(p){return p.mass*G/(p.rho*p.speed*vortexSeparation(p.span));} /* Gamma0: L=rho V Gamma0 b' */
+function descentSpeed(p){return circulation0(p)/(2*Math.PI*vortexSeparation(p.span));}
+function decayGamma(gamma0,t,tau){return gamma0*Math.exp(-t/Math.max(1,tau));}
+function coreRadius(t,rc0,nuEff){rc0=rc0==null?0.6:rc0;nuEff=nuEff==null?0.08:nuEff;
+ return Math.sqrt(rc0*rc0+4*nuEff*Math.max(0,t));}
+function boundCirculation(p,y){ /* elliptic Gamma(y) */
+ var s=2*y/p.span;if(Math.abs(s)>=1)return 0;return circulation0(p)*Math.sqrt(1-s*s);}
+/* Initial trailing vortex sheet: N filaments per half wing.
+   Filament strength = -(Gamma(y2)-Gamma(y1)) so right side sums to +Gamma0, left to -Gamma0. */
+function createSheet(p,perSide){
+ perSide=perSide||22;var out=[],side,i;
+ for(side=-1;side<=1;side+=2){
+  for(i=0;i<perSide;i++){
+   var y1=side*(p.span/2)*(i/perSide),y2=side*(p.span/2)*((i+1)/perSide);
+   var g=-side*(boundCirculation(p,y2)-boundCirculation(p,y1)); /* shed vorticity: right +, left - */
+   out.push({y:(y1+y2)/2,z:p.height,gamma:g,side:side});
+  }}
+ return out;
+}
+function createPair(p){var b=vortexSeparation(p.span),g=circulation0(p);
+ return [{y:-b/2,z:p.height,gamma:-g,side:-1},{y:b/2,z:p.height,gamma:g,side:1}];}
+/* Biot-Savart induced velocity at (y,z) from point vortices, core-regularised.
+   (vy,vz) = Gamma/(2pi (r^2+rc^2)) * (-(z-zi), (y-yi)) */
+function inducedVelocity(y,z,vortices,opts){
+ opts=opts||{};var rc=opts.coreRadius==null?0.8:opts.coreRadius,ground=!!opts.ground;
+ var vy=0,vz=0;
+ for(var i=0;i<vortices.length;i++){var v=vortices[i];
+  var dy=y-v.y,dz=z-v.z,r2=dy*dy+dz*dz+rc*rc,k=v.gamma/(2*Math.PI*r2);
+  vy+=-k*dz;vz+=k*dy;
+  if(ground){ /* image vortex: mirrored in z=0, opposite sign */
+   var dz2=z+v.z,r22=dy*dy+dz2*dz2+rc*rc,k2=-v.gamma/(2*Math.PI*r22);
+   vy+=-k2*dz2;vz+=k2*dy;
+  }}
+ return {vy:vy,vz:vz};
+}
+function stepVortices(vortices,p,dt,t){
+ /* RK2 midpoint; gamma decays exp(-t/tau); crosswind advects */
+ var rc=coreRadius(t||0),decay=Math.exp(-dt/Math.max(1,p.tau));
+ function vel(list){return list.map(function(v,i){
+   var others=list.filter(function(_,j){return j!==i;});
+   var u=inducedVelocity(v.y,v.z,others,{coreRadius:rc,ground:p.ground});
+   return {vy:u.vy+(p.crosswind||0),vz:u.vz};});}
+ var v1=vel(vortices);
+ var mid=vortices.map(function(v,i){return {y:v.y+v1[i].vy*dt/2,z:Math.max(0.5,v.z+v1[i].vz*dt/2),gamma:v.gamma,side:v.side};});
+ var v2=vel(mid);
+ vortices.forEach(function(v,i){
+  v.y+=v2[i].vy*dt;v.z=Math.max(0.5,v.z+v2[i].vz*dt);v.gamma*=decay;});
+ return vortices;
+}
+function centroid(vortices,side){
+ var g=0,y=0,z=0;vortices.forEach(function(v){if(v.side===side){g+=v.gamma;y+=v.gamma*v.y;z+=v.gamma*v.z;}});
+ return g===0?{y:0,z:0,gamma:0}:{y:y/g,z:z/g,gamma:g};
+}
+/* Rolling moment on follower via strip theory over its span.
+   Chord elliptic with mean chord = fSpan/9 (AR~9); a=4.5/rad. */
+function rollingMoment(p,vortices,opts){
+ opts=opts||{};var t=opts.time||0,rc=coreRadius(t);
+ var cL=centroid(vortices,-1),cR=centroid(vortices,1);
+ var zc=(cL.z+cR.z)/2,yc=(cL.y+cR.y)/2;
+ var fy=yc+(p.fOffsetY||0),fz=zc+(p.fOffsetZ||0);
+ var N=81,b=p.fSpan,meanChord=b/9,a=4.5,M=0,lift=0,maxW=0;
+ for(var i=0;i<N;i++){
+  var s=-1+2*(i+0.5)/N,yLocal=s*b/2,dy=b/N;
+  var chord=meanChord*(4/Math.PI)*Math.sqrt(Math.max(0,1-s*s));
+  var u=inducedVelocity(fy+yLocal,fz,vortices,{coreRadius:rc,ground:p.ground});
+  maxW=Math.max(maxW,Math.abs(u.vz));
+  var dL=0.5*p.rho*p.fSpeed*chord*a*u.vz*dy; /* q*c*a*(w/V)*dy */
+  lift+=dL;M+=yLocal*dL;
+ }
+ var S=b*meanChord,q=0.5*p.rho*p.fSpeed*p.fSpeed;
+ return {moment:M,clRoll:M/(q*S*b),lift:lift,maxInducedW:maxW,
+   followerY:fy,followerZ:fz,coreY:yc,coreZ:zc};
+}
+function wakeCategory(mtowKg){
+ if(mtowKg>136000)return {code:"H",label:"Heavy 重型（>136 t；A380/B747-8 另列 Super）"};
+ if(mtowKg>7000)return {code:"M",label:"Medium 中型（7–136 t）"};
+ return {code:"L",label:"Light 輕型（≤7 t）"};
+}
+/* Illustrative ICAO-style radar separation behind leader (NM), by leader->follower category */
+function separationNM(leaderKg,followerKg){
+ var L=wakeCategory(leaderKg).code,F=wakeCategory(followerKg).code;
+ var table={H:{H:4,M:5,L:6},M:{H:0,M:0,L:5},L:{H:0,M:0,L:0}};
+ return table[L][F]; /* 0 = no wake-specific radar separation in this simplified table */
+}
+function reset(){state.vortices=createSheet(state.params);state.time=0;state.trails=[];}
+function stepOnce(dt){dt=dt==null?0.25:dt;stepVortices(state.vortices,state.params,dt,state.time);state.time+=dt;return state.time;}
+/* ---------- UI ---------- */
+var FIELDS=["mass","span","speed","rho","height","tau","crosswind","fSpan","fSpeed","fOffsetY","fOffsetZ"];
+var UNITS={mass:" kg",span:" m",speed:" m/s",rho:" kg/m³",height:" m",tau:" s",crosswind:" m/s",fSpan:" m",fSpeed:" m/s",fOffsetY:" m",fOffsetZ:" m"};
+function $(id){return document.getElementById(id);}
+function fmt(x,d){return isFinite(x)?x.toFixed(d==null?1:d):"∞";}
+function syncInputs(){FIELDS.forEach(function(f){var el=$("in-"+f);if(el)el.value=state.params[f];
+ var v=$("v-"+f);if(v)v.textContent=fmt(state.params[f],f==="rho"?3:0)+UNITS[f];});
+ $("in-ground").checked=!!state.params.ground;
+ document.querySelectorAll("[data-preset]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-preset")===state.preset);});}
+function applyPreset(name){if(!PRESETS[name])throw new Error("unknown preset "+name);
+ state.preset=name;state.params=Object.assign({},PRESETS[name]);delete state.params.label;reset();render();}
+function render(){
+ var p=state.params;syncInputs();
+ var g0=circulation0(p),bp=vortexSeparation(p.span),w0=descentSpeed(p);
+ var cL=centroid(state.vortices,-1),cR=centroid(state.vortices,1);
+ var rm=rollingMoment(p,state.vortices,{time:state.time});
+ var cat=wakeCategory(p.mass);
+ var stats=[["初始環量 Γ₀",fmt(g0,0)+" m²/s","L=ρVΓ₀b′"],
+  ["渦間距 b′",fmt(bp,1)+" m","π/4·b"],
+  ["初始下沉速度",fmt(w0,2)+" m/s",fmt(w0*196.85,0)+" ft/min"],
+  ["模擬時間",fmt(state.time,1)+" s","τ="+fmt(p.tau,0)+" s"],
+  ["目前環量（右渦）",fmt(Math.abs(cR.gamma),0)+" m²/s",fmt(100*Math.abs(cR.gamma)/g0,0)+"% of Γ₀"],
+  ["渦心高度",fmt((cL.z+cR.z)/2,1)+" m","左 "+fmt(cL.z,1)+" / 右 "+fmt(cR.z,1)],
+  ["渦心橫向位置",fmt(cL.y,1)+" / "+fmt(cR.y,1)+" m","間距 "+fmt(cR.y-cL.y,1)+" m"],
+  ["核心半徑 rc",fmt(coreRadius(state.time),2)+" m","擴散增長"],
+  ["後機滾轉力矩",fmt(rm.moment/1000,1)+" kN·m","Cl="+fmt(rm.clRoll,4)],
+  ["最大誘導垂直速度",fmt(rm.maxInducedW,2)+" m/s","沿後機翼展"]];
+ $("stats").innerHTML=stats.map(function(s){return '<div class="stat"><div class="k">'+s[0]+'</div><div class="v">'+s[1]+'</div><div class="u">'+s[2]+"</div></div>";}).join("");
+ $("statusLine").textContent="t = "+fmt(state.time,1)+" s · 前機尾流分類 "+cat.label+" · 後機位於渦心相對 ("+fmt(p.fOffsetY,1)+" m, "+fmt(p.fOffsetZ,1)+" m)";
+ var rows=[["前機尾流分類",cat.label,"ICAO 以 MTOW 分級（示意）"],
+  ["重型前機 → 中型後機間隔","5 NM","簡化示意表，非航管規定"],
+  ["重型前機 → 輕型後機間隔","6 NM","簡化示意表，非航管規定"],
+  ["中型前機 → 輕型後機間隔","5 NM","簡化示意表，非航管規定"],
+  ["後機滾轉力矩 M",fmt(rm.moment,0)+" N·m",rm.moment>0?"向右滾轉（右翼升力較大）":(rm.moment<0?"向左滾轉（左翼升力較大）":"近乎對稱")],
+  ["滾轉力矩係數 Cl",fmt(rm.clRoll,4),"M/(q·S·b)，條帶理論估算"],
+  ["後機附加升力",fmt(rm.lift,0)+" N","誘導垂直速度積分"]];
+ $("rows").innerHTML=rows.map(function(r){return "<tr><td>"+r[0]+"</td><td>"+r[1]+"</td><td>"+r[2]+"</td></tr>";}).join("");
+ draw(rm);
+}
+function draw(rm){
+ var cv=$("chart");if(!cv)return;var ctx=null;try{ctx=cv.getContext&&cv.getContext("2d");}catch(e){ctx=null;}
+ if(!ctx)return;
+ var p=state.params,W=cv.width,H=cv.height;
+ var yMax=Math.max(p.span*0.85,Math.abs(rm.followerY)+p.fSpan*0.7,30);
+ var zMax=Math.max(p.height*1.25,60);
+ var X=function(y){return W/2+(W/2-30)*y/yMax;},Y=function(z){return H-40-(H-80)*z/zMax;};
+ ctx.clearRect(0,0,W,H);ctx.font="12px system-ui";
+ /* grid */
+ ctx.strokeStyle="#16304a";ctx.fillStyle="#93aec4";ctx.textAlign="center";
+ for(var gy=-Math.floor(yMax/20)*20;gy<=yMax;gy+=20){ctx.beginPath();ctx.moveTo(X(gy),10);ctx.lineTo(X(gy),H-40);ctx.stroke();ctx.fillText(gy+"m",X(gy),H-22);}
+ /* ground */
+ ctx.fillStyle="#1d3320";ctx.fillRect(0,Y(0),W,H-Y(0));ctx.strokeStyle="#51e6a8";
+ ctx.beginPath();ctx.moveTo(0,Y(0));ctx.lineTo(W,Y(0));ctx.stroke();
+ ctx.fillStyle="#93aec4";ctx.textAlign="left";ctx.fillText(p.ground?"地面（鏡像渦啟用）":"地面（鏡像渦關閉）",10,Y(0)+18);
+ /* induced velocity arrows on a coarse grid */
+ ctx.strokeStyle="rgba(56,225,198,.45)";ctx.lineWidth=1.4;
+ for(var ay=-yMax*0.9;ay<=yMax*0.9;ay+=yMax/7)for(var az=zMax*0.12;az<zMax;az+=zMax/6){
+  var u=inducedVelocity(ay,az,state.vortices,{coreRadius:coreRadius(state.time),ground:p.ground});
+  var sc=2.2,mag=Math.hypot(u.vy,u.vz);if(mag<0.05)continue;
+  var dx=u.vy*sc,dz=-u.vz*sc,L=Math.hypot(dx,dz);if(L>26){dx*=26/L;dz*=26/L;}
+  ctx.beginPath();ctx.moveTo(X(ay),Y(az));ctx.lineTo(X(ay)+dx,Y(az)+dz);ctx.stroke();}
+ /* vortices */
+ state.vortices.forEach(function(v){
+  var r=2+Math.min(7,Math.abs(v.gamma)/Math.max(1,circulation0(p))*60);
+  ctx.beginPath();ctx.arc(X(v.y),Y(v.z),r,0,7);
+  ctx.fillStyle=v.gamma>0?"rgba(255,180,84,.9)":"rgba(76,201,240,.9)";ctx.fill();});
+ /* centroids + rotation sense */
+ [centroid(state.vortices,-1),centroid(state.vortices,1)].forEach(function(c){
+  ctx.strokeStyle="#fff";ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(X(c.y),Y(c.z),13,0,7);ctx.stroke();
+  ctx.fillStyle="#fff";ctx.textAlign="center";ctx.fillText(c.gamma>0?"↻":"↺",X(c.y),Y(c.z)-18);});
+ /* follower wing */
+ ctx.strokeStyle="#ffb454";ctx.lineWidth=5;ctx.beginPath();
+ ctx.moveTo(X(rm.followerY-p.fSpan/2),Y(rm.followerZ));ctx.lineTo(X(rm.followerY+p.fSpan/2),Y(rm.followerZ));ctx.stroke();
+ ctx.fillStyle="#ffb454";ctx.textAlign="center";
+ ctx.fillText("後機翼展 "+fmt(p.fSpan,0)+" m",X(rm.followerY),Y(rm.followerZ)-12);
+ ctx.fillStyle="#93aec4";ctx.textAlign="left";
+ ctx.fillText("橘點：右渦（Γ>0）　藍點：左渦（Γ<0）　箭頭：誘導速度",10,22);
+}
+var rafId=null,lastTs=0;
+function loop(ts){if(!state.playing)return;
+ if(lastTs&&ts-lastTs>30){stepOnce(Math.min(0.5,(ts-lastTs)/1000*2));render();lastTs=ts;}
+ else if(!lastTs)lastTs=ts;
+ if(typeof requestAnimationFrame==="function")rafId=requestAnimationFrame(loop);}
+function init(){
+ var box=$("presets");
+ Object.keys(PRESETS).forEach(function(k){var b=document.createElement("button");b.textContent=PRESETS[k].label;
+  b.setAttribute("data-preset",k);b.addEventListener("click",function(){applyPreset(k);});box.appendChild(b);});
+ FIELDS.forEach(function(f){$("in-"+f).addEventListener("input",function(e){
+  state.params[f]=parseFloat(e.target.value);state.preset="";
+  if(["mass","span","speed","rho","height"].indexOf(f)>=0)reset();render();});});
+ $("in-ground").addEventListener("change",function(e){state.params.ground=e.target.checked;render();});
+ $("btnPlay").addEventListener("click",function(){state.playing=!state.playing;
+  this.textContent=state.playing?"⏸ 暫停":"▶ 播放";lastTs=0;if(state.playing)loop(0);});
+ $("btnReset").addEventListener("click",function(){reset();render();});
+ $("btnStep").addEventListener("click",function(){for(var i=0;i<4;i++)stepOnce(0.25);render();});
+ reset();render();
+ if(typeof requestAnimationFrame==="function")rafId=requestAnimationFrame(loop);
+}
+window.__app={PRESETS:PRESETS,DEFAULT_PARAMS:DEFAULT_PARAMS,state:state,G:G,
+ vortexSeparation:vortexSeparation,circulation0:circulation0,descentSpeed:descentSpeed,
+ decayGamma:decayGamma,coreRadius:coreRadius,boundCirculation:boundCirculation,
+ createSheet:createSheet,createPair:createPair,inducedVelocity:inducedVelocity,
+ stepVortices:stepVortices,centroid:centroid,rollingMoment:rollingMoment,
+ wakeCategory:wakeCategory,separationNM:separationNM,reset:reset,stepOnce:stepOnce,
+ applyPreset:applyPreset,render:render};
+init(); /* script is at end of body: DOM above is parsed */
+</script>
+</body>
+</html>
